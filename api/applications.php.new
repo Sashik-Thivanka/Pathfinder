@@ -1,0 +1,125 @@
+<?php
+session_start();
+require_once '../config/database.php';
+
+header('Content-Type: application/json');
+
+// Check if user is logged in
+if (!isset($_SESSION['user_id'])) {
+    echo json_encode(['success' => false, 'message' => 'Please login to submit an application']);
+    exit;
+}
+
+// Get database connection
+try {
+    $db = new Database();
+    $conn = $db->getConnection();
+} catch (Exception $e) {
+    echo json_encode(['success' => false, 'message' => 'Database connection failed']);
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    try {
+        // Validate request
+        $userId = $_SESSION['user_id'];
+        $jobId = $_POST['jobId'] ?? null;
+        $fullname = $_POST['fullname'] ?? '';
+        $address = $_POST['address'] ?? '';
+        $tel = $_POST['tel'] ?? '';
+        $email = $_POST['email'] ?? '';
+        $extra = $_POST['extra'] ?? '';
+
+        // Validate required fields
+        if (!$jobId || !$fullname || !$address || !$tel || !$email) {
+            echo json_encode(['success' => false, 'message' => 'Please fill in all required fields']);
+            exit;
+        }
+
+        // Check if job exists and is active
+        $stmt = $conn->prepare("SELECT id FROM jobs WHERE id = ? AND is_active = 1");
+        $stmt->execute([$jobId]);
+        if (!$stmt->fetch()) {
+            echo json_encode(['success' => false, 'message' => 'Job not found or no longer active']);
+            exit;
+        }
+
+        // Check if user has already applied
+        $stmt = $conn->prepare("SELECT id FROM applications WHERE user_id = ? AND job_id = ?");
+        $stmt->execute([$userId, $jobId]);
+        if ($stmt->fetch()) {
+            echo json_encode(['success' => false, 'message' => 'You have already applied for this job']);
+            exit;
+        }
+
+        // Handle CV upload
+        $cvPath = null;
+        if (isset($_FILES['cv']) && $_FILES['cv']['error'] === 0) {
+            $cvName = uniqid() . '_' . time();
+            $cvExt = pathinfo($_FILES['cv']['name'], PATHINFO_EXTENSION);
+            $cvPath = "uploads/cvs/{$cvName}.{$cvExt}";
+            
+            if (!move_uploaded_file($_FILES['cv']['tmp_name'], "../../{$cvPath}")) {
+                throw new Exception('Failed to upload CV');
+            }
+        } else {
+            echo json_encode(['success' => false, 'message' => 'CV is required']);
+            exit;
+        }
+
+        // Handle Motivation Letter upload
+        $motivationPath = null;
+        if (isset($_FILES['motivation']) && $_FILES['motivation']['error'] === 0) {
+            $motivationName = uniqid() . '_' . time();
+            $motivationExt = pathinfo($_FILES['motivation']['name'], PATHINFO_EXTENSION);
+            $motivationPath = "uploads/motivation_letters/{$motivationName}.{$motivationExt}";
+            
+            if (!move_uploaded_file($_FILES['motivation']['tmp_name'], "../../{$motivationPath}")) {
+                throw new Exception('Failed to upload motivation letter');
+            }
+        } else {
+            echo json_encode(['success' => false, 'message' => 'Motivation letter is required']);
+            exit;
+        }
+
+        // Insert application into database
+        $stmt = $conn->prepare("INSERT INTO applications (user_id, job_id, full_name, address, telephone, email, cv_path, motivation_letter_path, additional_info, status, application_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NOW())");
+        
+        $success = $stmt->execute([
+            $userId,
+            $jobId,
+            $fullname,
+            $address,
+            $tel,
+            $email,
+            $cvPath,
+            $motivationPath,
+            $extra
+        ]);
+
+        if ($success) {
+            echo json_encode([
+                'success' => true,
+                'message' => 'Application submitted successfully'
+            ]);
+        } else {
+            throw new Exception('Failed to save application');
+        }
+
+    } catch (Exception $e) {
+        // Clean up uploaded files if there was an error
+        if (isset($cvPath) && file_exists("../../{$cvPath}")) {
+            unlink("../../{$cvPath}");
+        }
+        if (isset($motivationPath) && file_exists("../../{$motivationPath}")) {
+            unlink("../../{$motivationPath}");
+        }
+
+        echo json_encode([
+            'success' => false,
+            'message' => 'Failed to submit application: ' . $e->getMessage()
+        ]);
+    }
+} else {
+    echo json_encode(['success' => false, 'message' => 'Invalid request method']);
+}

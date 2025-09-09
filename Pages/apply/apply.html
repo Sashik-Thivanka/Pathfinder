@@ -147,9 +147,45 @@
         </div>
     </div>
     <script>
-        document.getElementById('applyForm').addEventListener('submit', function(e) {
+        // Get job ID from URL parameters
+        const urlParams = new URLSearchParams(window.location.search);
+        const jobId = urlParams.get('jobId');
+
+        document.getElementById('applyForm').addEventListener('submit', async function(e) {
             e.preventDefault();
-            alert('Your application has been submitted!');
+            
+            try {
+                const formData = new FormData(this);
+                formData.append('jobId', jobId);
+
+                // Show loading state
+                const submitButton = this.querySelector('button[type="submit"]');
+                const originalText = submitButton.textContent;
+                submitButton.disabled = true;
+                submitButton.textContent = 'Submitting...';
+
+                const response = await fetch('../../api/applications.php', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    alert('Your application has been submitted successfully!');
+                    // Redirect to my applications page
+                    window.location.href = '../applications/my-applications.html';
+                } else {
+                    alert(result.message || 'Failed to submit application. Please try again.');
+                }
+            } catch (error) {
+                console.error('Error submitting application:', error);
+                alert('An error occurred while submitting your application. Please try again.');
+            } finally {
+                // Reset button state
+                submitButton.disabled = false;
+                submitButton.textContent = originalText;
+            }
         });
 
         // Update file name display when files are selected

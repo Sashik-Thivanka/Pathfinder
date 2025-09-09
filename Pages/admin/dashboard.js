@@ -1,11 +1,12 @@
 /**
  * Modern Admin Dashboard JavaScript
- * Handles all dashboard functionality
+ * Handles all dashboard functionality including User Management
  */
 
 // Global variables
 let currentApplications = [];
 let currentJobs = [];
+let currentUsers = [];
 
 // Initialize dashboard when DOM is loaded
 document.addEventListener('DOMContentLoaded', function() {
@@ -26,7 +27,10 @@ function initializeDashboard() {
  */
 function setupEventListeners() {
     // Form submission
-    document.getElementById('addJobForm').addEventListener('submit', handleAddJob);
+    const addJobForm = document.getElementById('addJobForm');
+    if (addJobForm) {
+        addJobForm.addEventListener('submit', handleAddJob);
+    }
     
     // Modal close events
     document.addEventListener('keydown', function(e) {
@@ -55,7 +59,21 @@ async function loadDashboardData() {
         const jobData = await jobResponse.json();
         
         if (jobData.success) {
-            document.getElementById('activeJobs').textContent = jobData.stats.total_jobs || 0;
+            const activeJobsElement = document.getElementById('activeJobs');
+            if (activeJobsElement) {
+                activeJobsElement.textContent = jobData.stats.total_jobs || 0;
+            }
+        }
+
+        // Load user statistics
+        const userResponse = await fetch('../../api/users.php?action=stats');
+        const userData = await userResponse.json();
+        
+        if (userData.success) {
+            const totalUsersElement = document.getElementById('totalUsers');
+            if (totalUsersElement) {
+                totalUsersElement.textContent = userData.stats.total_users || 0;
+            }
         }
 
     } catch (error) {
@@ -68,9 +86,13 @@ async function loadDashboardData() {
  * Update statistics cards
  */
 function updateStatistics(stats) {
-    document.getElementById('totalApplications').textContent = stats.total_applications || 0;
-    document.getElementById('pendingApplications').textContent = stats.pending_applications || 0;
-    document.getElementById('monthlyApplications').textContent = stats.total_applications || 0;
+    const totalAppsElement = document.getElementById('totalApplications');
+    const pendingAppsElement = document.getElementById('pendingApplications');
+    const monthlyAppsElement = document.getElementById('monthlyApplications');
+    
+    if (totalAppsElement) totalAppsElement.textContent = stats.total_applications || 0;
+    if (pendingAppsElement) pendingAppsElement.textContent = stats.pending_applications || 0;
+    if (monthlyAppsElement) monthlyAppsElement.textContent = stats.total_applications || 0;
 }
 
 /**
@@ -78,6 +100,7 @@ function updateStatistics(stats) {
  */
 function displayRecentApplications(applications) {
     const container = document.getElementById('recentApplications');
+    if (!container) return;
     
     if (!applications || applications.length === 0) {
         container.innerHTML = `
@@ -109,15 +132,20 @@ function showSection(sectionName) {
         item.classList.remove('active');
     });
     
-    const activeNavItem = document.querySelector(`[data-section="${sectionName}"]`).parentElement;
-    activeNavItem.classList.add('active');
+    const activeNavItem = document.querySelector(`[data-section="${sectionName}"]`);
+    if (activeNavItem) {
+        activeNavItem.parentElement.classList.add('active');
+    }
 
     // Update sections
     document.querySelectorAll('.content-section').forEach(section => {
         section.classList.remove('active');
     });
     
-    document.getElementById(sectionName + 'Section').classList.add('active');
+    const targetSection = document.getElementById(sectionName + 'Section');
+    if (targetSection) {
+        targetSection.classList.add('active');
+    }
 
     // Load section-specific data
     switch(sectionName) {
@@ -126,6 +154,9 @@ function showSection(sectionName) {
             break;
         case 'jobs':
             loadJobs();
+            break;
+        case 'users':
+            loadUsers();
             break;
         case 'dashboard':
             loadDashboardData();
@@ -138,6 +169,8 @@ function showSection(sectionName) {
  */
 async function loadApplications() {
     const container = document.getElementById('applicationsList');
+    if (!container) return;
+    
     container.innerHTML = '<div class="loading-spinner">Loading applications...</div>';
     
     try {
@@ -170,6 +203,7 @@ async function loadApplications() {
  */
 function displayApplications(applications) {
     const container = document.getElementById('applicationsList');
+    if (!container) return;
     
     if (!applications || applications.length === 0) {
         showEmptyState(container, 'No Applications', 'Applications will appear here when users apply for jobs');
@@ -188,7 +222,7 @@ function displayApplications(applications) {
                     <span class="status-badge ${app.status}">${capitalizeFirst(app.status)}</span>
                 </div>
             </div>
-            <div class="application-status">
+            <div class="application-actions">
                 <select class="status-select" onchange="updateApplicationStatus(${app.id}, this.value)">
                     <option value="pending" ${app.status === 'pending' ? 'selected' : ''}>Pending</option>
                     <option value="reviewed" ${app.status === 'reviewed' ? 'selected' : ''}>Reviewed</option>
@@ -196,8 +230,6 @@ function displayApplications(applications) {
                     <option value="rejected" ${app.status === 'rejected' ? 'selected' : ''}>Rejected</option>
                     <option value="hired" ${app.status === 'hired' ? 'selected' : ''}>Hired</option>
                 </select>
-            </div>
-            <div class="application-actions">
                 <button class="btn-primary btn-sm" onclick="viewApplicationDetails(${app.id})">
                     <i class="fas fa-eye"></i>
                     View Details
@@ -208,10 +240,298 @@ function displayApplications(applications) {
 }
 
 /**
+ * Load users
+ */
+async function loadUsers() {
+    const container = document.getElementById('usersList');
+    if (!container) return;
+    
+    container.innerHTML = '<div class="loading-spinner">Loading users...</div>';
+    
+    try {
+        const response = await fetch('../../api/users.php?action=list');
+        const data = await response.json();
+        
+        if (data.success) {
+            currentUsers = data.users;
+            displayUsers(currentUsers);
+        } else {
+            showEmptyState(container, 'No users found', 'Registered users will appear here');
+        }
+    } catch (error) {
+        console.error('Error loading users:', error);
+        container.innerHTML = `
+            <div class="empty-state">
+                <div class="empty-state-icon">
+                    <i class="fas fa-exclamation-triangle"></i>
+                </div>
+                <h3>Error Loading Users</h3>
+                <p>Please try again later</p>
+                <button class="btn-primary" onclick="loadUsers()">Retry</button>
+            </div>
+        `;
+    }
+}
+
+/**
+ * Display users
+ */
+function displayUsers(users) {
+    const container = document.getElementById('usersList');
+    if (!container) return;
+    
+    if (!users || users.length === 0) {
+        showEmptyState(container, 'No Users', 'Registered users will appear here');
+        return;
+    }
+
+    container.innerHTML = users.map(user => `
+        <div class="user-card">
+            <div class="user-header">
+                <div class="user-info">
+                    <h4>${escapeHtml(user.full_name)}</h4>
+                    <p class="user-email">
+                        <i class="fas fa-envelope"></i>
+                        ${escapeHtml(user.email)}
+                    </p>
+                    <p class="user-phone">
+                        <i class="fas fa-phone"></i>
+                        ${escapeHtml(user.phone || 'No phone number')}
+                    </p>
+                    <p class="user-date">
+                        <i class="fas fa-calendar-alt"></i>
+                        Registered ${user.registered_ago}
+                    </p>
+                </div>
+                <div class="user-stats">
+                    <div class="stat-item">
+                        <span class="stat-number">${user.application_count}</span>
+                        <span class="stat-label">Applications</span>
+                    </div>
+                </div>
+            </div>
+            <div class="user-actions">
+                <button class="btn-primary btn-sm" onclick="viewUserDetails(${user.id})">
+                    <i class="fas fa-eye"></i>
+                    View Details
+                </button>
+                <button class="btn-danger btn-sm" onclick="confirmDeleteUser(${user.id}, '${escapeHtml(user.full_name)}')">
+                    <i class="fas fa-trash-alt"></i>
+                    Delete Account
+                </button>
+            </div>
+        </div>
+    `).join('');
+}
+
+/**
+ * View user details
+ */
+async function viewUserDetails(userId) {
+    try {
+        const response = await fetch(`../../api/users.php?action=get&id=${userId}`);
+        const data = await response.json();
+        
+        if (data.success) {
+            showUserDetailsModal(data.user);
+        } else {
+            showNotification('Failed to load user details', 'error');
+        }
+    } catch (error) {
+        console.error('Error loading user details:', error);
+        showNotification('Error loading user details', 'error');
+    }
+}
+
+/**
+ * Show user details modal
+ */
+function showUserDetailsModal(user) {
+    const modal = document.getElementById('userModal') || createUserModal();
+    const details = document.getElementById('userDetails');
+    
+    details.innerHTML = `
+        <div class="user-details">
+            <div class="user-details-section">
+                <h4><i class="fas fa-user"></i> Personal Information</h4>
+                <div class="details-grid">
+                    <div class="detail-item">
+                        <strong>Full Name:</strong> ${escapeHtml(user.full_name)}
+                    </div>
+                    <div class="detail-item">
+                        <strong>Email:</strong> <a href="mailto:${escapeHtml(user.email)}">${escapeHtml(user.email)}</a>
+                    </div>
+                    <div class="detail-item">
+                        <strong>Phone:</strong> 
+                        ${user.phone ? `<a href="tel:${escapeHtml(user.phone)}">${escapeHtml(user.phone)}</a>` : 'Not provided'}
+                    </div>
+                    <div class="detail-item">
+                        <strong>Registration Date:</strong> ${formatDate(user.created_at)}
+                    </div>
+                </div>
+            </div>
+            
+            <div class="user-details-section">
+                <h4><i class="fas fa-chart-bar"></i> Account Statistics</h4>
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-number">${user.application_count}</div>
+                        <div class="stat-label">Total Applications</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-number">${user.hired_count || 0}</div>
+                        <div class="stat-label">Successful Hires</div>
+                    </div>
+                </div>
+            </div>
+            
+            ${user.recent_applications && user.recent_applications.length > 0 ? `
+            <div class="user-details-section">
+                <h4><i class="fas fa-briefcase"></i> Recent Applications</h4>
+                <div class="applications-list">
+                    ${user.recent_applications.map(app => `
+                        <div class="application-item">
+                            <div class="app-info">
+                                <strong>${escapeHtml(app.job_title)}</strong> at ${escapeHtml(app.company)}
+                            </div>
+                            <div class="app-meta">
+                                <span class="status-badge ${app.status}">${capitalizeFirst(app.status)}</span>
+                                <span class="app-date">${timeAgo(app.applied_at)}</span>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+            ` : ''}
+            
+            <div class="user-actions-section">
+                <button class="btn-danger" onclick="confirmDeleteUser(${user.id}, '${escapeHtml(user.full_name)}')">
+                    <i class="fas fa-trash-alt"></i>
+                    Delete User Account
+                </button>
+            </div>
+        </div>
+    `;
+    
+    modal.classList.add('active');
+    modal.style.display = 'flex';
+}
+
+/**
+ * Create user modal if it doesn't exist
+ */
+function createUserModal() {
+    const modal = document.createElement('div');
+    modal.id = 'userModal';
+    modal.className = 'modal';
+    modal.innerHTML = `
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>User Details</h3>
+                <button class="modal-close" onclick="closeModal()">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="modal-body" id="userDetails">
+                <!-- User details will be loaded here -->
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+    return modal;
+}
+
+/**
+ * Confirm user deletion
+ */
+function confirmDeleteUser(userId, userName) {
+    const confirmed = confirm(
+        `Are you sure you want to delete the account for "${userName}"?\n\n` +
+        `This action will:\n` +
+        `• Permanently delete the user's profile\n` +
+        `• Remove all their job applications\n` +
+        `• Cannot be undone\n\n` +
+        `Type "DELETE" to confirm this action.`
+    );
+    
+    if (confirmed) {
+        const doubleConfirm = prompt(
+            `To confirm deletion of "${userName}"'s account, please type "DELETE" (in capital letters):`
+        );
+        
+        if (doubleConfirm === 'DELETE') {
+            deleteUser(userId);
+        } else if (doubleConfirm !== null) {
+            showNotification('Account deletion cancelled - confirmation text did not match', 'warning');
+        }
+    }
+}
+
+/**
+ * Delete user account
+ */
+async function deleteUser(userId) {
+    try {
+        const formData = new FormData();
+        formData.append('action', 'delete');
+        formData.append('id', userId);
+
+        const response = await fetch('../../api/users.php', {
+            method: 'POST',
+            body: formData
+        });
+
+        const data = await response.json();
+        
+        if (data.success) {
+            showNotification(data.message || 'User account deleted successfully', 'success');
+            
+            // Close modal if open
+            closeModal();
+            
+            // Reload users list
+            loadUsers();
+            
+            // Reload dashboard data to update statistics
+            loadDashboardData();
+        } else {
+            showNotification(data.message || 'Failed to delete user account', 'error');
+        }
+    } catch (error) {
+        console.error('Error deleting user:', error);
+        showNotification('Error deleting user account', 'error');
+    }
+}
+
+/**
+ * Search users
+ */
+function searchUsers(query) {
+    if (!query.trim()) {
+        displayUsers(currentUsers);
+        return;
+    }
+    
+    const filtered = currentUsers.filter(user => 
+        user.full_name.toLowerCase().includes(query.toLowerCase()) ||
+        user.email.toLowerCase().includes(query.toLowerCase()) ||
+        (user.phone && user.phone.includes(query))
+    );
+    
+    displayUsers(filtered);
+}
+
+// Add debounced search for users
+const debouncedSearchUsers = debounce(searchUsers, 300);
+
+/**
  * Filter applications by status
  */
 function filterApplications() {
-    const status = document.getElementById('statusFilter').value;
+    const statusFilter = document.getElementById('statusFilter');
+    if (!statusFilter) return;
+    
+    const status = statusFilter.value;
     
     let filtered = currentApplications;
     if (status !== 'all') {
@@ -287,6 +607,8 @@ function showApplicationModal(application) {
     const modal = document.getElementById('applicationModal');
     const details = document.getElementById('applicationDetails');
     
+    if (!modal || !details) return;
+    
     details.innerHTML = `
         <div class="application-details">
             <h4><i class="fas fa-briefcase"></i> Job Information</h4>
@@ -330,6 +652,8 @@ function showApplicationModal(application) {
  */
 async function loadJobs() {
     const container = document.getElementById('jobsList');
+    if (!container) return;
+    
     container.innerHTML = '<div class="loading-spinner">Loading jobs...</div>';
     
     try {
@@ -362,6 +686,7 @@ async function loadJobs() {
  */
 function displayJobs(jobs) {
     const container = document.getElementById('jobsList');
+    if (!container) return;
     
     if (!jobs || jobs.length === 0) {
         showEmptyState(container, 'No Jobs Posted', 'Create your first job posting to get started');
@@ -479,10 +804,12 @@ async function loadCategories() {
         
         if (data.success) {
             const select = document.getElementById('categorySelect');
-            select.innerHTML = '<option value="">Select Category</option>' +
-                data.categories.map(cat => 
-                    `<option value="${cat.id}">${escapeHtml(cat.name)}</option>`
-                ).join('');
+            if (select) {
+                select.innerHTML = '<option value="">Select Category</option>' +
+                    data.categories.map(cat => 
+                        `<option value="${cat.id}">${escapeHtml(cat.name)}</option>`
+                    ).join('');
+            }
         }
     } catch (error) {
         console.error('Error loading categories:', error);
@@ -535,16 +862,21 @@ async function handleAddJob(e) {
  * Clear the add job form
  */
 function clearForm() {
-    document.getElementById('addJobForm').reset();
+    const form = document.getElementById('addJobForm');
+    if (form) {
+        form.reset();
+    }
 }
 
 /**
  * Close modal
  */
 function closeModal() {
-    const modal = document.getElementById('applicationModal');
-    modal.classList.remove('active');
-    modal.style.display = 'none';
+    const modals = document.querySelectorAll('.modal');
+    modals.forEach(modal => {
+        modal.classList.remove('active');
+        modal.style.display = 'none';
+    });
 }
 
 /**
@@ -556,24 +888,23 @@ function adminLogout() {
         localStorage.removeItem('admin_session');
         sessionStorage.clear();
         
-        // Redirect to login page
-        window.location.href = '../auth/signin.html';
+        // Call server logout
+        fetch('../../includes/session.php?action=logout')
+            .then(() => {
+                window.location.href = '../auth/signin.html';
+            })
+            .catch(() => {
+                // Even if server call fails, redirect to login
+                window.location.href = '../auth/signin.html';
+            });
     }
 }
 
 /**
- * Show notification (you can enhance this with a proper notification system)
+ * Show notification
  */
 function showNotification(message, type = 'info') {
-    // Simple alert for now - you can replace with a fancy notification system
-    const icons = {
-        success: '✅',
-        error: '❌',
-        warning: '⚠️',
-        info: 'ℹ️'
-    };
-    
-    alert(`${icons[type]} ${message}`);
+    showAdvancedNotification(message, type);
 }
 
 /**
@@ -628,206 +959,7 @@ function formatDate(datetime) {
 }
 
 /**
- * Mobile menu toggle (for responsive design)
- */
-function toggleMobileMenu() {
-    const sidebar = document.querySelector('.sidebar');
-    sidebar.classList.toggle('mobile-open');
-}
-
-/**
- * Search functionality (can be enhanced)
- */
-function searchApplications(query) {
-    if (!query.trim()) {
-        displayApplications(currentApplications);
-        return;
-    }
-    
-    const filtered = currentApplications.filter(app => 
-        app.full_name.toLowerCase().includes(query.toLowerCase()) ||
-        app.job_title.toLowerCase().includes(query.toLowerCase()) ||
-        app.company.toLowerCase().includes(query.toLowerCase())
-    );
-    
-    displayApplications(filtered);
-}
-
-function searchJobs(query) {
-    if (!query.trim()) {
-        displayJobs(currentJobs);
-        return;
-    }
-    
-    const filtered = currentJobs.filter(job => 
-        job.title.toLowerCase().includes(query.toLowerCase()) ||
-        job.company.toLowerCase().includes(query.toLowerCase()) ||
-        job.location.toLowerCase().includes(query.toLowerCase())
-    );
-    
-    displayJobs(filtered);
-}
-
-/**
- * Export functionality (basic implementation)
- */
-function exportApplications() {
-    if (currentApplications.length === 0) {
-        showNotification('No applications to export', 'warning');
-        return;
-    }
-    
-    const csvContent = "data:text/csv;charset=utf-8," 
-        + "Name,Email,Phone,Job Title,Company,Status,Applied Date\n"
-        + currentApplications.map(app => 
-            `"${app.full_name}","${app.email}","${app.phone}","${app.job_title}","${app.company}","${app.status}","${app.applied_at}"`
-        ).join("\n");
-    
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "applications.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    
-    showNotification('Applications exported successfully', 'success');
-}
-
-function exportJobs() {
-    if (currentJobs.length === 0) {
-        showNotification('No jobs to export', 'warning');
-        return;
-    }
-    
-    const csvContent = "data:text/csv;charset=utf-8," 
-        + "Title,Company,Location,Type,Category,Status,Posted Date\n"
-        + currentJobs.map(job => 
-            `"${job.title}","${job.company}","${job.location}","${job.job_type}","${job.category_name || ''}","${job.is_active ? 'Active' : 'Inactive'}","${job.created_at}"`
-        ).join("\n");
-    
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "jobs.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    
-    showNotification('Jobs exported successfully', 'success');
-}
-
-/**
- * Auto-refresh functionality
- */
-let autoRefreshInterval;
-
-function startAutoRefresh() {
-    // Refresh dashboard data every 5 minutes
-    autoRefreshInterval = setInterval(() => {
-        const activeSection = document.querySelector('.content-section.active');
-        if (activeSection) {
-            const sectionId = activeSection.id;
-            if (sectionId === 'dashboardSection') {
-                loadDashboardData();
-            } else if (sectionId === 'applicationsSection') {
-                loadApplications();
-            } else if (sectionId === 'jobsSection') {
-                loadJobs();
-            }
-        }
-    }, 300000); // 5 minutes
-}
-
-function stopAutoRefresh() {
-    if (autoRefreshInterval) {
-        clearInterval(autoRefreshInterval);
-        autoRefreshInterval = null;
-    }
-}
-
-/**
- * Keyboard shortcuts
- */
-document.addEventListener('keydown', function(e) {
-    // Ctrl/Cmd + number keys for navigation
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
-        switch(e.key) {
-            case '1':
-                e.preventDefault();
-                showSection('dashboard');
-                break;
-            case '2':
-                e.preventDefault();
-                showSection('applications');
-                break;
-            case '3':
-                e.preventDefault();
-                showSection('jobs');
-                break;
-            case '4':
-                e.preventDefault();
-                showSection('add-job');
-                break;
-        }
-    }
-});
-
-/**
- * Initialize auto-refresh when page loads
- */
-document.addEventListener('DOMContentLoaded', function() {
-    startAutoRefresh();
-});
-
-/**
- * Clean up when page unloads
- */
-window.addEventListener('beforeunload', function() {
-    stopAutoRefresh();
-});
-
-/**
- * Handle form validation
- */
-function validateJobForm() {
-    const form = document.getElementById('addJobForm');
-    const requiredFields = form.querySelectorAll('[required]');
-    let isValid = true;
-    
-    requiredFields.forEach(field => {
-        if (!field.value.trim()) {
-            field.style.borderColor = 'var(--danger-color)';
-            isValid = false;
-        } else {
-            field.style.borderColor = 'var(--border-color)';
-        }
-    });
-    
-    return isValid;
-}
-
-/**
- * Real-time form validation
- */
-document.addEventListener('DOMContentLoaded', function() {
-    const form = document.getElementById('addJobForm');
-    if (form) {
-        const inputs = form.querySelectorAll('input, select, textarea');
-        inputs.forEach(input => {
-            input.addEventListener('blur', function() {
-                if (this.hasAttribute('required') && !this.value.trim()) {
-                    this.style.borderColor = 'var(--danger-color)';
-                } else {
-                    this.style.borderColor = 'var(--border-color)';
-                }
-            });
-        });
-    }
-});
-
-/**
- * Enhanced notification system (replaces simple alert)
+ * Enhanced notification system
  */
 function showAdvancedNotification(message, type = 'info', duration = 4000) {
     // Remove existing notifications
@@ -852,10 +984,11 @@ function showAdvancedNotification(message, type = 'info', duration = 4000) {
         position: fixed;
         top: 20px;
         right: 20px;
-        background: var(--bg-secondary);
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-lg);
-        box-shadow: var(--shadow-lg);
+        background: white;
+        border: 1px solid #dee2e6;
+        border-left: 4px solid ${getNotificationColor(type)};
+        border-radius: 8px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.1);
         padding: 1rem;
         z-index: 10001;
         display: flex;
@@ -889,43 +1022,15 @@ function getNotificationIcon(type) {
     return icons[type] || 'info-circle';
 }
 
-// Add notification animations to CSS (you can add this to your CSS file)
-const notificationStyles = `
-    @keyframes slideInRight {
-        from { transform: translateX(100%); opacity: 0; }
-        to { transform: translateX(0); opacity: 1; }
-    }
-    
-    @keyframes slideOutRight {
-        from { transform: translateX(0); opacity: 1; }
-        to { transform: translateX(100%); opacity: 0; }
-    }
-    
-    .notification-content {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-    }
-    
-    .notification-close {
-        background: none;
-        border: none;
-        color: var(--text-secondary);
-        cursor: pointer;
-        padding: 0.25rem;
-        border-radius: var(--radius-sm);
-    }
-    
-    .notification-close:hover {
-        background: var(--bg-primary);
-        color: var(--text-primary);
-    }
-`;
-
-// Inject notification styles
-const styleSheet = document.createElement('style');
-styleSheet.textContent = notificationStyles;
-document.head.appendChild(styleSheet);
+function getNotificationColor(type) {
+    const colors = {
+        success: '#28a745',
+        error: '#dc3545',
+        warning: '#ffc107',
+        info: '#17a2b8'
+    };
+    return colors[type] || '#17a2b8';
+}
 
 /**
  * Performance optimization: Debounce function
@@ -942,6 +1047,92 @@ function debounce(func, wait) {
     };
 }
 
-// Use debounced search functions
-const debouncedSearchApplications = debounce(searchApplications, 300);
-const debouncedSearchJobs = debounce(searchJobs, 300);
+// Export functions for users
+function exportUsers() {
+    if (currentUsers.length === 0) {
+        showNotification('No users to export', 'warning');
+        return;
+    }
+    
+    const csvContent = "data:text/csv;charset=utf-8," 
+        + "Name,Email,Phone,Registration Date,Applications Count\n"
+        + currentUsers.map(user => 
+            `"${user.full_name}","${user.email}","${user.phone || ''}","${user.created_at}","${user.application_count}"`
+        ).join("\n");
+    
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", "users.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    
+    showNotification('Users exported successfully', 'success');
+}
+
+// Auto-refresh functionality
+let autoRefreshInterval;
+
+function startAutoRefresh() {
+    autoRefreshInterval = setInterval(() => {
+        const activeSection = document.querySelector('.content-section.active');
+        if (activeSection) {
+            const sectionId = activeSection.id;
+            if (sectionId === 'dashboardSection') {
+                loadDashboardData();
+            } else if (sectionId === 'applicationsSection') {
+                loadApplications();
+            } else if (sectionId === 'jobsSection') {
+                loadJobs();
+            } else if (sectionId === 'usersSection') {
+                loadUsers();
+            }
+        }
+    }, 300000); // 5 minutes
+}
+
+function stopAutoRefresh() {
+    if (autoRefreshInterval) {
+        clearInterval(autoRefreshInterval);
+        autoRefreshInterval = null;
+    }
+}
+
+// Initialize auto-refresh when page loads
+document.addEventListener('DOMContentLoaded', function() {
+    startAutoRefresh();
+});
+
+// Clean up when page unloads
+window.addEventListener('beforeunload', function() {
+    stopAutoRefresh();
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', function(e) {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+        switch(e.key) {
+            case '1':
+                e.preventDefault();
+                showSection('dashboard');
+                break;
+            case '2':
+                e.preventDefault();
+                showSection('applications');
+                break;
+            case '3':
+                e.preventDefault();
+                showSection('jobs');
+                break;
+            case '4':
+                e.preventDefault();
+                showSection('users');
+                break;
+            case '5':
+                e.preventDefault();
+                showSection('add-job');
+                break;
+        }
+    }
+});

@@ -44,6 +44,12 @@
                             <span>Add Job</span>
                         </a>
                     </li>
+                    <li class="nav-item">
+                        <a href="#" class="nav-link" data-section="users" onclick="showSection('users')">
+                          <i class="fas fa-users"></i>
+                          <span>User Management</span>
+                        </a>
+                    </li>
                 </ul>
 
                 <div class="nav-footer">
@@ -253,6 +259,22 @@
                     </div>
                 </div>
             </section>
+
+            <section id="usersSection" class="content-section">
+                <div class="section-header">
+                    <h2>User Management</h2>
+                    <div class="section-actions">
+                         <input type="text" placeholder="Search users..." 
+                         onkeyup="debouncedSearchUsers(this.value)" class="search-input">
+                        <button onclick="exportUsers()" class="btn-secondary">
+                         <i class="fas fa-download"></i> Export Users
+                        </button>
+                    </div>
+                </div>
+    <div id="usersList" class="users-container">
+        <!-- Users will be loaded here -->
+    </div>
+</section>
         </main>
     </div>
 
